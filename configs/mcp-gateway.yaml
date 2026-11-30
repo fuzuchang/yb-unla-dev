@@ -60,6 +60,8 @@ storage:
     password: "${GATEWAY_DB_PASSWORD:example}"
     dbname: "${GATEWAY_DB_NAME:./unla.db}"
     sslmode: "${GATEWAY_DB_SSL_MODE:disable}"
+    # false: do not ALTER on startup (DB user has no DDL). Default keeps historical migrate.
+    auto_migrate: ${GATEWAY_DB_AUTO_MIGRATE:true}
   # API configuration (only used when type is api)
   api:
     url: "${GATEWAY_STORAGE_API_URL:}"

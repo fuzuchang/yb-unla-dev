@@ -2,13 +2,18 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/amoylab/unla/internal/common/config"
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/zap"
+	mysqldriver "gorm.io/driver/mysql"
+	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 )
 
 func newSQLiteStore(t *testing.T) *DBStore {
@@ -22,6 +27,62 @@ func newSQLiteStore(t *testing.T) *DBStore {
 	s, err := NewDBStore(zap.NewNop(), cfg)
 	assert.NoError(t, err)
 	return s
+}
+
+func TestApplyMySQLPayloadColumnTypes_MatchesLiveMediumText(t *testing.T) {
+	db := openOfflineMySQL(t)
+	const live = "mediumtext"
+
+	for _, model := range []any{&MCPConfig{}, &MCPConfigVersion{}} {
+		stmt := &gorm.Statement{DB: db}
+		assert.NoError(t, stmt.Parse(model))
+
+		for _, name := range mysqlPayloadColumns {
+			field := stmt.Schema.LookUpField(name)
+			if !assert.NotNil(t, field, name) {
+				continue
+			}
+			tagged := strings.ToLower(strings.TrimSpace(db.Migrator().FullDataTypeOf(field).SQL))
+			assert.Equal(t, "text", tagged, name)
+			assert.False(t, strings.HasPrefix(tagged, live), "tag type %s would shrink live %s", tagged, live)
+		}
+
+		applyMySQLPayloadColumnTypes(stmt.Schema)
+
+		for _, name := range mysqlPayloadColumns {
+			field := stmt.Schema.LookUpField(name)
+			declared := strings.ToLower(strings.TrimSpace(db.Migrator().FullDataTypeOf(field).SQL))
+			assert.Equal(t, schema.DataType(mysqlPayloadColumnType), field.DataType, name)
+			assert.Equal(t, live, declared, name)
+			assert.True(t, strings.HasPrefix(declared, live), name)
+		}
+	}
+}
+
+func openOfflineMySQL(t *testing.T) *gorm.DB {
+	t.Helper()
+	sqlDB, err := sql.Open("mysql", "user:pass@tcp(127.0.0.1:1)/none")
+	assert.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	db, err := gorm.Open(mysqldriver.New(mysqldriver.Config{
+		Conn:                      sqlDB,
+		SkipInitializeWithVersion: true,
+	}), &gorm.Config{DisableAutomaticPing: true})
+	assert.NoError(t, err)
+	return db
+}
+
+func TestNewDBStore_SkipAutoMigrate(t *testing.T) {
+	tmp := t.TempDir()
+	dbPath := filepath.Join(tmp, "store.db")
+	off := false
+	cfg := &config.StorageConfig{
+		Database: config.DatabaseConfig{Type: "sqlite", DBName: dbPath, AutoMigrate: &off},
+	}
+	s, err := NewDBStore(zap.NewNop(), cfg)
+	assert.NoError(t, err)
+	assert.False(t, s.db.Migrator().HasTable(&MCPConfig{}))
 }
 
 func TestDBStore_CreateUpdateVersioningAndDelete(t *testing.T) {

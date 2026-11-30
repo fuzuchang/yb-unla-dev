@@ -34,6 +34,9 @@ type (
 		Password string `yaml:"password"` // password
 		DBName   string `yaml:"dbname"`   // database name
 		SSLMode  string `yaml:"sslmode"`  // disable (for postgres)
+		// AutoMigrate runs GORM AutoMigrate on startup when nil or true.
+		// Set false when the DB user cannot ALTER; the existing schema is left as-is.
+		AutoMigrate *bool `yaml:"auto_migrate"`
 	}
 
 	JWTConfig struct {
@@ -61,6 +64,12 @@ type (
 		CapabilitiesCacheTTL time.Duration `yaml:"capabilities_cache_ttl"`
 	}
 )
+
+// AutoMigrateEnabled reports whether startup should run GORM AutoMigrate.
+// Nil keeps the historical default and migrates.
+func (c *DatabaseConfig) AutoMigrateEnabled() bool {
+	return c.AutoMigrate == nil || *c.AutoMigrate
+}
 
 // GetDSN returns the database connection string
 func (c *DatabaseConfig) GetDSN() string {

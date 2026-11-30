@@ -15,6 +15,7 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
 )
 
 // DatabaseType represents the type of database
@@ -56,7 +57,21 @@ func NewDBStore(logger *zap.Logger, cfg *config.StorageConfig) (*DBStore, error)
 		return nil, err
 	}
 
-	// Auto migrate the schema
+	if !cfg.Database.AutoMigrateEnabled() {
+		logger.Info("skipping database schema migration")
+		return &DBStore{
+			logger: logger,
+			db:     db,
+			cfg:    cfg,
+		}, nil
+	}
+
+	// A model tag of text makes GORM rewrite a live mediumtext column to text,
+	// which shrinks ~16MB to ~64KB and can truncate router JSON.
+	if err := lockMySQLPayloadColumns(db, &MCPConfig{}, &MCPConfigVersion{}); err != nil {
+		return nil, err
+	}
+
 	if err := db.AutoMigrate(&MCPConfig{}, &MCPConfigVersion{}, &ActiveVersion{}); err != nil {
 		return nil, err
 	}
@@ -66,6 +81,41 @@ func NewDBStore(logger *zap.Logger, cfg *config.StorageConfig) (*DBStore, error)
 		db:     db,
 		cfg:    cfg,
 	}, nil
+}
+
+// mysqlPayloadColumns hold JSON blobs. On MySQL they are mediumtext, matching
+// the live columns so AutoMigrate does not rewrite them to text.
+var mysqlPayloadColumns = []string{"routers", "servers", "tools", "prompts", "mcp_servers"}
+
+const mysqlPayloadColumnType = "mediumtext"
+
+// lockMySQLPayloadColumns declares the JSON columns as mediumtext before
+// AutoMigrate. ponytail: mutates the schema cached on this *gorm.DB.
+func lockMySQLPayloadColumns(db *gorm.DB, models ...any) error {
+	if db.Dialector.Name() != "mysql" {
+		return nil
+	}
+
+	for _, model := range models {
+		stmt := &gorm.Statement{DB: db}
+		if err := stmt.Parse(model); err != nil {
+			return err
+		}
+		applyMySQLPayloadColumnTypes(stmt.Schema)
+	}
+	return nil
+}
+
+// applyMySQLPayloadColumnTypes writes mediumtext onto the schema GORM
+// compares during AutoMigrate.
+func applyMySQLPayloadColumnTypes(sch *schema.Schema) {
+	for _, name := range mysqlPayloadColumns {
+		field := sch.LookUpField(name)
+		if field == nil {
+			continue
+		}
+		field.DataType = mysqlPayloadColumnType
+	}
 }
 
 // Create implements Store.Create

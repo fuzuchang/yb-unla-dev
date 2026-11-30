@@ -35,3 +35,13 @@ func TestDatabaseConfig_GetDSN_Unknown(t *testing.T) {
 	c := &DatabaseConfig{Type: "unknown"}
 	assert.Equal(t, "", c.GetDSN())
 }
+
+func TestDatabaseConfig_AutoMigrateEnabled(t *testing.T) {
+	assert.True(t, (&DatabaseConfig{}).AutoMigrateEnabled())
+
+	on := true
+	assert.True(t, (&DatabaseConfig{AutoMigrate: &on}).AutoMigrateEnabled())
+
+	off := false
+	assert.False(t, (&DatabaseConfig{AutoMigrate: &off}).AutoMigrateEnabled())
+}
