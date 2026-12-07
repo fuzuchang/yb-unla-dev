@@ -81,7 +81,7 @@ func (s *Server) sendToolExecutionError(c *gin.Context, conn session.Connection,
 			JSONRPC: mcp.JSPNRPCVersion,
 			ID:      req.Id,
 		},
-		Result: result,
+		Result: modernizeResult(req.Method, result, isStreamableStateless(conn)),
 	}
 	s.sendResponse(c, req.Id, conn, response, isSSE)
 }

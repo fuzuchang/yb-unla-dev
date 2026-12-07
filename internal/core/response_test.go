@@ -172,6 +172,28 @@ func TestSendToolExecutionError_HTTP(t *testing.T) {
 	}, response.Result.Meta)
 }
 
+func TestSendToolExecutionError_ModernIncludesResultType(t *testing.T) {
+	s := &Server{logger: zap.NewNop()}
+	c, w := newGin()
+	conn := newStatelessConnection(&session.Meta{
+		ID:   "sid",
+		Type: streamableStatelessType,
+	})
+	req := mcp.JSONRPCRequest{Id: 6, Method: mcp.ToolsCall, JSONRPC: mcp.JSPNRPCVersion}
+	s.sendToolExecutionError(c, conn, req, errors.New("failed to render response body template"), nil, false)
+	assert.Equal(t, http.StatusOK, w.Code)
+
+	var response struct {
+		Result struct {
+			IsError    bool   `json:"isError"`
+			ResultType string `json:"resultType"`
+		} `json:"result"`
+	}
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.True(t, response.Result.IsError)
+	assert.Equal(t, "complete", response.Result.ResultType)
+}
+
 func TestCallHTTPToolExecutionErrorIncludesConfiguredMeta(t *testing.T) {
 	st, err := state.BuildStateFromConfig(context.Background(), []*config.MCPConfig{{
 		Name:   "cfg",
